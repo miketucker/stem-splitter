@@ -1,0 +1,11 @@
+# Allow-list: only source is tracked, so songs and stems can't be committed by accident.
+/*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/split8.py
+!/requirements.txt
+!/src/
+!/scripts/
+.DS_Store
+__pycache__/
