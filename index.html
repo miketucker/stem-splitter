@@ -1,0 +1,1428 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>SP-1 loop transfer</title>
+<style>
+  :root{
+    --bg:#ffffff; --ink:#1d1d1f; --muted:#6e6e73; --line:#e5e5e7;
+    --tint:#0071e3; --tint-press:#005bbb; --ok:#1d8a3f; --err:#c01f2d;
+    --cell:#fbfbfd; --radius:14px;
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding-top:52px;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased;line-height:1.5}
+  .wrap{max-width:860px;margin:0 auto;padding:28px 24px 80px}
+  button{font:inherit;font-size:16px;border:0;border-radius:980px;padding:11px 22px;cursor:pointer;
+    background:var(--tint);color:#fff;transition:background .15s}
+  button:hover{background:var(--tint-press)}
+  button:disabled{background:#d2d2d7;color:#fff;cursor:default}
+  button.ghost{background:transparent;color:var(--tint);padding:11px 6px}
+  button.ghost:hover{background:transparent;text-decoration:underline}
+  .hdr{position:fixed;top:0;left:0;right:0;z-index:20;background:rgba(255,255,255,.86);
+    -webkit-backdrop-filter:saturate(180%) blur(16px);backdrop-filter:saturate(180%) blur(16px);
+    border-bottom:1px solid var(--line)}
+  .hdr-row{max-width:860px;margin:0 auto;padding:0 20px;height:52px;
+    display:flex;align-items:center;gap:12px}
+  .brand{font-size:15px;font-weight:600;letter-spacing:-.02em;white-space:nowrap;flex-shrink:0}
+  .tabs{display:flex;align-items:center;gap:2px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{background:transparent;color:var(--muted);font:inherit;font-size:14px;font-weight:500;
+    padding:6px 10px;border-radius:8px;white-space:nowrap;flex-shrink:0;
+    border:0;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+  .tab:hover{background:#f2f2f4;color:var(--ink)}
+  .tab.on{background:#eeeef2;color:var(--ink)}
+  .tab.gear{width:32px;height:32px;padding:0;justify-content:center}
+  .tab.gear svg{display:block}
+  .xfer{display:flex;align-items:center;gap:8px;flex-shrink:0;margin-left:auto}
+  #pbar{display:none;align-items:center;gap:8px;min-width:0;max-width:240px}
+  #pbar.on{display:flex}
+  #plab{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;margin:0}
+  .ptrack{height:6px;background:#e5e5e7;border-radius:3px;overflow:hidden;margin-bottom:10px}
+  #pfill{height:100%;width:0;background:var(--tint);border-radius:3px;transition:width .15s}
+  .xfer .ptrack{width:72px;height:4px;margin:0;flex-shrink:0}
+  button.logtog{position:relative;background:#f0f0f3;color:#555;width:32px;height:32px;padding:0;
+    border-radius:8px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+  button.logtog:hover{background:#e7e7ec;color:#111}
+  button.logtog.open{background:#e7e7ec;color:#111}
+  button.logtog svg{display:block;transition:transform .15s}
+  button.logtog.open svg{transform:rotate(180deg)}
+  button.logtog.has-log::after{content:"";position:absolute;top:6px;right:6px;width:6px;height:6px;
+    border-radius:50%;background:var(--tint)}
+  button.logtog.open.has-log::after{display:none}
+  .logdrop{display:none;border-top:1px solid var(--line);background:rgba(251,251,253,.96);
+    box-shadow:0 10px 24px rgba(0,0,0,.08)}
+  .logdrop.open{display:block}
+  .logdrop .log{max-width:860px;margin:0 auto;padding:10px 20px 14px;max-height:min(240px,40vh);
+    overflow:auto;font-size:13px;color:var(--muted);white-space:pre-wrap;
+    font-family:"SF Mono",ui-monospace,Menlo,monospace}
+  .conn{display:flex;align-items:center;gap:8px;flex-shrink:0}
+  .conn .status{font-size:13px;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .hdr button.small{font-size:13px;padding:6px 14px}
+  .hdr button.ghost{padding:6px 8px}
+  .panel{display:none}
+  .panel.on{display:block}
+  @media (max-width:720px){
+    .brand{display:none}
+    .conn .status{display:none}
+    #pbar{max-width:120px}
+  }
+  .dot{width:9px;height:9px;border-radius:50%;background:#d2d2d7;display:inline-block}
+  .dot.on{background:var(--ok)}
+  .status{color:var(--muted);font-size:15px}
+  .hint{background:var(--cell);border:1px solid var(--line);border-radius:var(--radius);padding:14px 18px;
+    color:var(--muted);font-size:14px;margin:0 0 18px}
+  .connect-first{border-color:var(--tint);color:var(--ink);font-weight:500}
+  body.connected .need-dev{display:none}
+  body:not(.connected) .need-conn{opacity:.45;pointer-events:none;user-select:none}
+  .songs{display:grid;gap:18px;margin-top:0}
+  .song{border:1px solid var(--line);border-radius:18px;padding:18px 18px 8px;position:relative}
+  .song h2{font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:0}
+  .songhead{display:flex;align-items:center;gap:12px;margin:0 0 6px}
+  .songhead h2{flex:1;min-width:0}
+  .songctl{display:flex;gap:8px;flex-shrink:0}
+  .tracks{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  .song.drop,.cell.drop{outline:2px dashed #0a84ff;outline-offset:4px;background:#f0f7ff}
+  .drophint{font-size:12px;color:#8a8a8e;margin:0 0 10px}
+  .cell{background:var(--cell);border:1px solid var(--line);border-radius:var(--radius);padding:12px;
+    display:flex;flex-direction:column;gap:6px;position:relative}
+  .busy{pointer-events:none}
+  .spinwrap{position:absolute;inset:0;background:rgba(255,255,255,.72);display:flex;align-items:center;
+    justify-content:center;border-radius:inherit;z-index:3}
+  .spin{width:28px;height:28px;border:3px solid #d2d2d7;border-top-color:var(--tint);border-radius:50%;
+    animation:spin .7s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .cell .name{font-size:14px;font-weight:500}
+  .cell .len{font-size:13px;color:var(--muted);min-height:18px}
+  .cell .acts{margin-top:auto;display:flex;flex-direction:row;flex-wrap:wrap;gap:6px}
+  .empty .name{color:var(--muted)}
+  .cards{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media (max-width:720px){ .tracks{grid-template-columns:1fr 1fr} .cards{grid-template-columns:1fr} }
+  @media (max-width:440px){ .tracks{grid-template-columns:1fr} }
+  .card{border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;font-size:14px}
+  .card > b{display:block;font-size:12px;font-weight:600;letter-spacing:.04em;
+    text-transform:uppercase;color:var(--muted);margin:0 0 8px}
+  .card p{margin:0 0 10px;color:var(--muted)}
+  .cardacts{display:flex;gap:10px;flex-wrap:wrap}
+  button.small{font-size:14px;padding:8px 16px}
+  label.btnlike{font-size:14px;border-radius:980px;padding:8px 16px;cursor:pointer;
+    background:#f0f0f3;color:var(--ink);display:inline-block}
+  label.btnlike:hover{background:#e7e7ec}
+  label.btnlike input{display:none}
+  .err{color:var(--err)}
+  .ok{color:var(--ok)}
+  .gone{opacity:.45;pointer-events:none}
+  /* AI stem splitter */
+  .splitter{border-color:#c9b8f0;background:#faf8ff}
+  .dssub{color:#6a6a70;font-size:13px;line-height:1.5;margin:6px 0 12px}
+  .dssub a{color:var(--tint);text-decoration:none}
+  .dssub a:hover{text-decoration:underline}
+  .dsopts{display:flex;gap:18px;flex-wrap:wrap;margin:12px 0}
+  .dsopts label{font-size:12px;color:#555;display:flex;flex-direction:column;gap:4px}
+  .dsopts select{padding:6px 8px;border-radius:6px;border:1px solid #ccc;font-size:14px}
+  .dsname{color:#8a8a8e;font-size:13px;margin-left:8px}
+  .dsres{margin-top:12px}
+  .dshead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .dshead > b{margin:0;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+  /* compact stems: clickable chips (title + download icon) on one row */
+  .dschips{display:flex;flex-wrap:wrap;gap:8px;flex:1}
+  .dschip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid #d5d5da;
+    border-radius:8px;background:#fff;color:#333;cursor:pointer;text-decoration:none;font-size:13px;
+    white-space:nowrap}
+  .dschip:hover{background:#f2f2f4;border-color:#c9b8f0}
+  .dschip .stem{text-transform:capitalize;font-weight:500}
+  .dschip svg{display:block;opacity:.55}
+  .dschip:hover svg{opacity:1}
+  /* compact icon buttons with rollover labels */
+  .iconbtn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;
+    border-radius:8px;border:1px solid #d5d5da;background:#fff;color:#555;cursor:pointer;position:relative;
+    padding:0;margin:0;flex-shrink:0;line-height:0}
+  .iconbtn:hover{background:#f2f2f4;color:#111}
+  .iconbtn.del:hover{color:var(--err);border-color:#f0b4ba}
+  .iconbtn svg{display:block;pointer-events:none}
+  .iconbtn input{display:none}
+  .iconbtn[data-tip]:hover::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 6px);left:50%;
+    transform:translateX(-50%);background:#222;color:#fff;font-size:11px;font-weight:500;line-height:1;white-space:nowrap;
+    padding:5px 7px;border-radius:5px;pointer-events:none;z-index:6}
+  .songctl .iconbtn{width:44px;height:44px;border-radius:12px}
+  .songctl .iconbtn svg{width:22px;height:22px}
+  .songctl .playall{background:var(--tint);color:#fff;border-color:var(--tint)}
+  .songctl .playall:hover{background:var(--tint-press);color:#fff}
+  .songdel{margin-left:auto}
+  .dshead .small{flex-shrink:0}
+  .danger{border-color:#f0b4ba;margin-top:14px}
+  .card.danger > b{color:var(--err);display:flex;align-items:center;gap:7px;text-transform:none;letter-spacing:0;font-size:14px}
+  .danger > b svg{flex-shrink:0}
+  button.dangerbtn{background:var(--err);display:inline-flex;align-items:center;gap:8px}
+  button.dangerbtn:hover{background:#a01824}
+  button.dangerbtn svg{display:block;flex-shrink:0}
+  .delok{display:none;margin:10px 0 0;color:var(--ok);font-size:14px;font-weight:500}
+  .delok.on{display:block}
+</style>
+</head>
+<body>
+<header class="hdr">
+  <div class="hdr-row">
+    <div class="brand">SP-1</div>
+    <nav class="tabs">
+      <a href="#splitter" class="tab on" data-tab="splitter">Splitter</a>
+      <a href="#songs" class="tab" data-tab="songs">Songs</a>
+      <a href="#settings" class="tab gear" data-tab="settings" aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68 1.65 1.65 0 0 0 10 3.17V3a2 2 0 0 1 4 0v.09A1.65 1.65 0 0 0 15 4.6a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09A1.65 1.65 0 0 0 19.4 15z"/></svg>
+      </a>
+    </nav>
+    <div class="xfer">
+      <div id="pbar">
+        <span id="plab"></span>
+        <div class="ptrack"><div id="pfill"></div></div>
+      </div>
+      <button type="button" class="logtog" id="logtog" aria-expanded="false" aria-controls="logbox" aria-label="Activity log" title="Activity log">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+    </div>
+    <div class="conn">
+      <span class="dot" id="dot"></span>
+      <span class="status" id="status">Not connected</span>
+      <button class="small" id="connect">Connect</button>
+      <button class="ghost small" id="done" style="display:none">Disconnect</button>
+    </div>
+  </div>
+  <div class="logdrop" id="logbox">
+    <div class="log" id="log"></div>
+  </div>
+</header>
+<div class="wrap">
+  <section class="panel on" data-panel="splitter">
+  <div class="card splitter" id="splitter">
+    <b>Stem splitter (AI)</b> — split any song into drums / bass / vocals / other
+    <div id="dsIntro">
+      <p class="dssub">Separates a song into four stems using an AI model (HTDemucs) that runs
+      entirely in your browser — nothing is uploaded. It downloads a one-time <b>~172&nbsp;MB</b>
+      <a href="https://huggingface.co/timcsy/demucs-web-onnx" target="_blank" rel="noopener">model from Hugging Face</a>,
+      then splitting runs on your CPU/GPU and can take a few minutes per song. Prepare it
+      when you're ready.</p>
+      <button class="small" id="dsPrep">Prepare splitter (download model, ~172&nbsp;MB)</button>
+    </div>
+    <div id="dsMain" style="display:none">
+      <label class="btnlike">Choose audio…<input type="file" id="dsFile" accept="audio/*"></label>
+      <span class="dsname" id="dsName"></span>
+      <div class="dsopts">
+        <label>Download format
+          <select id="dsFmt"><option value="mp3">MP3</option><option value="wav">WAV</option></select>
+        </label>
+        <label>Target song (auto-transfer after split)
+          <select id="dsTarget"><option value="">None</option></select>
+        </label>
+      </div>
+      <button class="small" id="dsGo" disabled>Split</button>
+    </div>
+    <div id="dsBar" style="display:none;margin-top:12px">
+      <div class="dssub" id="dsLab" style="margin:0 0 6px"></div>
+      <div class="ptrack"><div id="dsFill" style="height:100%;background:#7d5bd8;width:0"></div></div>
+    </div>
+    <div class="dsres" id="dsRes"></div>
+  </div>
+  </section>
+
+  <section class="panel" data-panel="songs">
+  <div class="hint connect-first need-dev">Connect your device first.</div>
+  <div class="hint need-dev" id="hint">
+    Use <b>Chrome</b> or <b>Edge</b> on a computer, with the SP-1 plugged in over USB and powered on
+    normally (not playing). Click Connect and pick the <b>SP-1 Audio</b> serial port. No button combo
+    or special mode is needed &mdash; the looper switches itself into transfer mode the moment you
+    select that port (it pauses and the four track lights blink together). Uploaded clips are
+    resampled to the device&rsquo;s rate, mono; every track keeps its own length and loops
+    independently (the first clip in a song also sets its beat grid).
+  </div>
+  <div class="need-conn">
+  <div class="songs" id="songs"></div>
+  </div>
+  </section>
+
+  <section class="panel" data-panel="settings">
+    <div class="hint connect-first need-dev">Connect your device first.</div>
+    <div class="need-conn">
+    <div class="cards">
+      <div class="card">
+        <b>Backup &amp; restore</b>
+        <p>Download all saves every track as a WAV named by its place —
+        <span style="font-family:ui-monospace,monospace">sp1_song3_track2.wav</span>.
+        Upload many takes any batch of files named that way and puts each back in its
+        song and track. Together they're the round trip for moving your loops to a
+        fresh or reformatted device.</p>
+        <div class="cardacts">
+          <button class="small" id="dlall">Download all</button>
+          <label class="btnlike" id="upmany">Upload many…<input type="file" multiple accept=".wav,.mp3,audio/*"></label>
+        </div>
+      </div>
+      <div class="card" id="settings">
+        <b>Device settings</b>
+        <label style="display:block"><input type="checkbox" id="instrec" checked>
+          Instant record (default) — takes keep everything from the moment you press.
+          If unchecked, recording keeps only what comes after the short arm delay
+          (the old behavior).</label>
+      </div>
+    </div>
+    <div class="card danger">
+      <b>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/></svg>
+        Delete all songs
+      </b>
+      <p>Clears every song from the index and the saved beat grids. Audio blocks stay
+      behind but unreachable. Device settings survive. Download a backup first if you
+      might want these takes back.</p>
+      <div class="cardacts">
+        <button class="small dangerbtn" id="delall">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/></svg>
+          Delete all songs
+        </button>
+      </div>
+      <div class="delok" id="delok">All songs deleted. Device settings were kept.</div>
+    </div>
+    <div class="card" id="admin" style="display:none;border-color:#f0b4ba;margin-top:14px">
+      <b style="color:var(--err)">Admin — test tools</b>
+      <p>Unlisted (you found #admin). Erase clears every song from the index and the
+      saved beat grids; audio blocks stay behind but unreachable. Device settings
+      survive. This is the "factory fresh" state for testing backup &amp; restore.</p>
+      <div class="cardacts"><button class="small" id="eraseall" style="background:var(--err)">Erase all songs</button></div>
+    </div>
+    </div>
+  </section>
+</div>
+
+<script src="stems8.js"></script>
+<script>
+"use strict";
+const SAMP_PER_BLK = 256;
+let RATE = 24000;                          // device rate, confirmed from the device after connect
+// The on-flash format magic encodes the device's sample rate; the device reports 24 kHz.
+function rateFromMagic(magic){ return (magic === 0x53453234 || magic === 0x53453241) ? 24000 : 48000; } // 'SE24'/'SE2A' = 24 kHz; 'SE4A'/'SE8A'/'SE16'/'S816' fall through to 48 kHz — correct
+const $ = s => document.querySelector(s);
+const logEl = $("#log");
+function log(msg, cls){
+  const t = new Date().toLocaleTimeString();
+  logEl.innerHTML += `<span class="${cls||''}">${t}  ${msg}</span>\n`;
+  logEl.scrollTop = logEl.scrollHeight;
+  if (!$("#logbox").classList.contains("open")) $("#logtog").classList.add("has-log");
+}
+
+function showTab(name){
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.dataset.tab === name));
+  document.querySelectorAll(".panel").forEach(p => p.classList.toggle("on", p.dataset.panel === name));
+}
+
+function setLogOpen(open){
+  $("#logbox").classList.toggle("open", open);
+  $("#logtog").classList.toggle("open", open);
+  $("#logtog").setAttribute("aria-expanded", open);
+  if (open){ $("#logtog").classList.remove("has-log"); logEl.scrollTop = logEl.scrollHeight; }
+}
+$("#logtog").onclick = e => { e.stopPropagation(); setLogOpen(!$("#logbox").classList.contains("open")); };
+$("#logbox").addEventListener("click", e => e.stopPropagation());
+document.addEventListener("click", () => { if ($("#logbox").classList.contains("open")) setLogOpen(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") setLogOpen(false); });
+
+/* ---- progress bar (compact, in the fixed header) ----
+ * progress("label", 0..1) shows/updates; progress(null) hides.
+ * uploadJob, when set, makes the label "Uploading i of n tracks" and maps
+ * frac onto the whole batch. bulkTag prefixes the label otherwise. */
+let bulkTag = "";
+let uploadJob = null;                      // { i, n } while a multi-track upload is running
+function progress(label, frac){
+  const wrap = $("#pbar");
+  if (label == null){ wrap.classList.remove("on"); $("#pfill").style.width = "0"; return; }
+  wrap.classList.add("on");
+  const text = bulkTag + label;
+  $("#plab").textContent = text;
+  $("#plab").title = text;
+  $("#pfill").style.width = Math.round(Math.max(0, Math.min(1, frac))*100) + "%";
+}
+function uploadProgress(frac){
+  if (uploadJob){
+    const { i, n } = uploadJob;
+    progress(`Uploading ${i} of ${n} tracks`, (i - 1 + Math.max(0, Math.min(1, frac))) / n);
+  } else {
+    progress("Uploading", frac);
+  }
+}
+function setBusy(el, on){
+  if (!el) return;
+  el.classList.toggle("busy", !!on);
+  let wrap = el.querySelector(":scope > .spinwrap");
+  if (on){
+    if (!wrap){
+      wrap = document.createElement("div"); wrap.className = "spinwrap";
+      wrap.innerHTML = '<div class="spin" aria-hidden="true"></div>';
+      el.appendChild(wrap);
+    }
+  } else if (wrap) wrap.remove();
+}
+
+/* ---- WebSerial transport: read/write exact byte counts over the CDC port ----
+ * A background pump drains the read stream into a buffer; read() then waits on
+ * that buffer against a real wall-clock deadline, so a silent device times out
+ * cleanly instead of blocking forever on reader.read(). */
+class Serial {
+  constructor(port){ this.port = port;
+    this.reader = port.readable.getReader();
+    this.writer = port.writable.getWriter();
+    this.buf = new Uint8Array(0); this.closed = false; this.rxTotal = 0;
+    this._pump(); }
+  async _pump(){
+    try{
+      while (!this.closed){
+        const { value, done } = await this.reader.read();
+        if (done) break;
+        if (value && value.length){
+          const m = new Uint8Array(this.buf.length + value.length);
+          m.set(this.buf); m.set(value, this.buf.length); this.buf = m;
+          this.rxTotal += value.length;
+        }
+      }
+    }catch(e){ /* reader cancelled on close */ }
+  }
+  async write(bytes){ await this.writer.write(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)); }
+  drain(){ this.buf = new Uint8Array(0); }   // discard any stale/buffered bytes
+  async read(n, timeoutMs=4000){
+    const deadline = Date.now() + timeoutMs;
+    while (this.buf.length < n){
+      if (this.closed) throw new Error("port closed");
+      if (Date.now() > deadline) throw new Error(`timed out (got ${this.buf.length}/${n} bytes)`);
+      await new Promise(r => setTimeout(r, 8));
+    }
+    const out = this.buf.slice(0, n); this.buf = this.buf.slice(n); return out;
+  }
+  async close(){ this.closed = true;
+    try{ await this.reader.cancel(); }catch(e){}
+    try{ this.reader.releaseLock(); }catch(e){}
+    try{ this.writer.releaseLock(); }catch(e){}
+    try{ await this.port.close(); }catch(e){} }
+}
+
+/* ---- SP-1 block protocol ---- */
+const MAGIC = new TextEncoder().encode("SP1XFER!");
+let io = null, layout = null, meta = null;
+
+function le32(arr, off){ return (arr[off] | (arr[off+1]<<8) | (arr[off+2]<<16) | (arr[off+3]*0x1000000)) >>> 0; }
+function put32(arr, off, v){ arr[off]=v&255; arr[off+1]=(v>>>8)&255; arr[off+2]=(v>>>16)&255; arr[off+3]=(v>>>24)&255; }
+
+function parsePing(info){
+  return { blockSize: le32(info,0), numSlots: le32(info,4), ntrk: le32(info,8),
+           slot0: le32(info,12), trackBlocks: le32(info,16), magic: le32(info,20) };
+}
+
+/* Serialise every exchange so the keepalive ping can never interleave with a
+ * download/upload (they share one port). */
+let lock = Promise.resolve();
+function withLock(fn){ const run = lock.then(fn, fn); lock = run.catch(()=>{}); return run; }
+
+/* The device drops out of transfer mode after ~15 s with no command and then
+ * resumes printing status lines. A short keepalive ping keeps it in transfer
+ * mode through slow steps (picking a file, decoding audio). */
+let kaTimer = null;
+function startKeepalive(){
+  stopKeepalive();
+  kaTimer = setInterval(() => { if (io) withLock(async () => {
+    try{ await io.write(new Uint8Array([0x50])); await new Promise(r=>setTimeout(r,80)); io.drain(); }
+    catch(e){}
+  }); }, 7000);
+}
+function stopKeepalive(){ if (kaTimer){ clearInterval(kaTimer); kaTimer = null; } }
+
+/* Read bytes until the 4-byte "SP1!" reply tag appears, skipping any leading
+ * status-line noise (in case the device was mid-print when we connected). */
+async function readUntilTag(timeoutMs){
+  const deadline = Date.now() + timeoutMs;
+  const win = [];
+  while (Date.now() < deadline){
+    const b = (await io.read(1, Math.max(50, deadline - Date.now())))[0];
+    win.push(b); if (win.length > 4) win.shift();
+    if (win.length === 4 && String.fromCharCode(...win) === "SP1!") return true;
+  }
+  throw new Error("timed out waiting for the SP-1 reply");
+}
+/* Enter transfer mode and read the layout, tolerating noise and retrying. */
+async function handshake(){
+  // The device refuses the connect-magic while a take is being recorded or
+  // flushed — it finishes the take first and expects the host to RETRY. A
+  // take can run to the end of its loop before finalizing, so keep retrying
+  // for ~1 minute instead of a handful of attempts.
+  for (let attempt = 1; attempt <= 40; attempt++){
+    io.drain();                                            // clear any stale bytes
+    await io.write(MAGIC);                                 // "SP1XFER!" -> transfer mode
+    await new Promise(r => setTimeout(r, 120));
+    await io.write(new Uint8Array([0x50]));                // 'P' ping
+    try{
+      await readUntilTag(1200);                            // find "SP1!" past any noise
+      return parsePing(await io.read(24, 1200));
+    }catch(e){
+      if (attempt <= 3) log(`Handshake ${attempt}: ${e.message}. Bytes from device so far: ${io.rxTotal}.`);
+      else if (attempt === 4) log("Still trying — if the SP-1 is mid-recording it finishes the take first, which can run to the end of the current loop…");
+      $("#status").textContent = `Connecting (attempt ${attempt})…`;
+    }
+  }
+  throw new Error("the SP-1 never sent its reply");
+}
+async function readBlock(blk){
+  const cmd = new Uint8Array(5); cmd[0]=0x52; put32(cmd,1,blk);   // 'R'
+  await io.write(cmd);
+  const h = await io.read(1);
+  if (h[0] !== 0x72) throw new Error("read failed at block "+blk);  // 'r'
+  return await io.read(512);
+}
+async function writeBlock(blk, data512){
+  const cmd = new Uint8Array(5+512); cmd[0]=0x57; put32(cmd,1,blk); cmd.set(data512,5);  // 'W'
+  await io.write(cmd);
+  const h = await io.read(1, 9000);
+  if (h[0] !== 0x77) throw new Error("write failed at block "+blk);  // 'w'
+}
+// 'F': flush the device's write cache to NAND so the upload is durable. The flush
+// can take a few seconds, so allow a generous timeout.
+async function commitToDevice(){
+  await io.write(new Uint8Array([0x46]));                 // 'F'
+  const h = await io.read(1, 15000);
+  if (h[0] !== 0x66) throw new Error("the device didn't confirm the save");  // 'f'
+}
+async function exit(){ try{ await io.write(new Uint8Array([0x58])); await io.read(1, 15000); }catch(e){} } // 'X' (also flushes)
+
+function trkBlk(slot, t){ return layout.slot0 + (slot*layout.ntrk + t)*layout.trackBlocks; }
+
+/* meta_blk: magic u32 | cur_slot u32 | slot[NUM_SLOTS] (each: speed_q16,loop_len,present[4],trk_len[4],trk_start[4]) */
+const SLOT_SZ = 44;
+function parseMeta(b){
+  // keep the raw block: the device appends fields past the legacy layout
+  // (loop-length mode, per-track content lengths) that must survive a rebuild
+  const m = { magic: le32(b,0), cur: le32(b,4), slots: [], raw: b.slice(0) };
+  const co = 8 + layout.numSlots*SLOT_SZ + 4;   // trk_content[] (after fixed_len)
+  for (let s=0; s<layout.numSlots; s++){
+    const o = 8 + s*SLOT_SZ;
+    const slot = { speed: le32(b,o), loopLen: le32(b,o+4), present:[], trkLen:[], trkStart:[], trkContent:[] };
+    for (let t=0;t<4;t++) slot.present[t] = b[o+8+t];
+    for (let t=0;t<4;t++) slot.trkLen[t]  = le32(b,o+12+t*4);
+    for (let t=0;t<4;t++) slot.trkStart[t]= le32(b,o+28+t*4);
+    for (let t=0;t<4;t++) slot.trkContent[t]= le32(b,co+(s*4+t)*4);
+    m.slots.push(slot);
+  }
+  return m;
+}
+/* ---- settings panel (shown once connected) ----
+ * The device settings word is meta_blk.led_full: a uint32 AFTER fixed_len
+ * (4 B) and trk_content (numSlots*4*4 B) — byte 972 on a 16-song index,
+ * 492 on 8-song. (The old brightness checkbox here wrote byte 713, an
+ * offset from before trk_content entered the struct — it was silently
+ * broken. Brightness is the on-device FN+PLAY long-hold now; this page
+ * PRESERVES bit 0 and never sets it.)
+ * BIT 1 (M41-r5): SET = classic slight-hold arm; clear = instant record
+ * (head recovery, the default). Firmware adopts it at transfer commit. */
+function settingsOff(){ return 8 + layout.numSlots*SLOT_SZ + 4 + layout.numSlots*16; }
+function syncSettings(){
+  /* the Settings tab is always in the page; here we just mirror the
+   * device's setting onto the checkbox */
+  if (!meta || !meta.raw) return;
+  const cb = document.getElementById('instrec');
+  const OFF = settingsOff();
+  cb.checked = !(meta.raw[OFF] & 2);            // bit 1 clear = instant (default)
+  cb.onchange = async () => {
+    if (!meta || !meta.raw){ log("Connect to the device first.", "err"); return; }
+    meta.raw[OFF] = (meta.raw[OFF] & ~2) | (cb.checked ? 0 : 2);   // preserve bit 0
+    const mb = buildMeta(meta);
+    if (layout.numSlots > 8) await writeBlock(1, mb.slice(512, 1024));
+    await writeBlock(0, mb.slice(0, 512));
+    await commitToDevice();
+    log(cb.checked ? "Instant record ON (default) — applied."
+                   : "Classic capture — applied.", "ok");
+  };
+}
+
+function buildMeta(m){
+  // start from the device's own block so fields this tool doesn't manage
+  // (loop-length mode, and anything added later) survive an upload untouched
+  const b = m.raw ? Uint8Array.from(m.raw)
+                  : new Uint8Array(layout.numSlots > 8 ? 1024 : 512);
+  put32(b,0, layout.magic); put32(b,4, m.cur);
+  const co = 8 + layout.numSlots*SLOT_SZ + 4;
+  for (let s=0;s<layout.numSlots;s++){
+    const o = 8 + s*SLOT_SZ, slot = m.slots[s];
+    put32(b,o, slot.speed||65536); put32(b,o+4, slot.loopLen);
+    for (let t=0;t<4;t++) b[o+8+t] = slot.present[t]?1:0;
+    for (let t=0;t<4;t++) put32(b,o+12+t*4, slot.trkLen[t]);
+    for (let t=0;t<4;t++) put32(b,o+28+t*4, slot.trkStart[t]);
+    for (let t=0;t<4;t++) put32(b,co+(s*4+t)*4, slot.trkContent ? (slot.trkContent[t]||0) : 0);
+  }
+  return b;
+}
+
+/* ---- connect / refresh ---- */
+$("#connect").onclick = async () => {
+  if (!navigator.serial){ log("This browser has no WebSerial — use Chrome or Edge on a computer.", "err"); return; }
+  let port;
+  try{
+    port = await navigator.serial.requestPort();   // (the long "Serial blocklist" console lines are just Chrome hiding Bluetooth devices — ignore them)
+  }catch(e){ return; }                              // user closed the picker — nothing to report
+  try{
+    await port.open({ baudRate: 115200 });
+  }catch(e){
+    log("Couldn't open the SP-1 port — it's still held by another program or a previous attempt.", "err");
+    log("Close any other tab running this page and any serial monitor, unplug and replug the SP-1, then click Connect again.", "err");
+    return;
+  }
+  try{
+    io = new Serial(port);
+    try{ await port.setSignals({ dataTerminalReady: true, requestToSend: true }); }catch(e){}
+    log("Port open. Entering transfer mode…");
+    layout = await handshake();
+    RATE = rateFromMagic(layout.magic);            // match the device rate
+    log(`Connected. ${layout.numSlots} songs x ${layout.ntrk} tracks, ${RATE/1000} kHz.`, "ok");
+    setConnected(true);
+    await refresh();
+    startKeepalive();                              // hold transfer mode open between actions
+  }catch(e){
+    stopKeepalive();
+    log("Couldn't reach the SP-1: " + e.message, "err");
+    log("Check it's flashed with the transfer build, powered on, and not actively playing a loop — then unplug/replug and retry.", "err");
+    setConnected(false);
+    try{ await io.close(); }catch(_){}             // always release the port so the next attempt can open it
+    io = null;
+  }
+};
+$("#done").onclick = async () => { if (!io) return; stopPreview(); stopKeepalive(); await exit(); await io.close(); io=null;
+  log("Done — device resumed.", "ok"); setConnected(false); $("#songs").innerHTML="";
+  meta = null; syncSettings(); };
+
+/* ---- Download all: every track with content, sequentially (one shared port).
+ * The browser asks for multi-download permission after the first file. ---- */
+  $("#dlall").onclick = async () => {
+  if (!io || !meta){ log("Connect the device first.", "err"); return; }
+  const btn = $("#dlall"); btn.disabled = true;
+  try{
+    const todo = [];
+    for (let s = 0; s < layout.numSlots; s++){
+      const slot = meta.slots[s];
+      const base = slot.loopLen ? slot.loopLen/SAMP_PER_BLK : 0;
+      for (let t = 0; t < layout.ntrk; t++){
+        if (!slot.present[t]) continue;
+        const blocks = slot.trkLen[t] || base;
+        if (blocks) todo.push({s, t, blocks, content: slot.trkContent[t]||0});
+      }
+    }
+    let n = 0;
+    for (const j of todo){
+      bulkTag = `Download all ${++n}/${todo.length} — `;
+      await download(j.s, j.t, j.blocks, j.content);
+    }
+    log(`Download all: ${todo.length} track${todo.length===1?"":"s"} exported.`, "ok");
+  } finally { bulkTag = ""; progress(null); btn.disabled = false; }
+};
+
+function setConnected(on){
+  document.body.classList.toggle("connected", on);
+  $("#dot").classList.toggle("on", on);
+  $("#status").textContent = on ? "Connected to SP-1" : "Not connected";
+  $("#connect").style.display = on ? "none" : "";
+  $("#done").style.display = on ? "" : "none";
+  document.querySelectorAll(".need-conn").forEach(el => el.toggleAttribute("inert", !on));
+  syncAdmin();
+  dsFillTargets();
+}
+document.querySelectorAll(".need-conn").forEach(el => el.toggleAttribute("inert", true));
+
+/* ---- hash tabs: #splitter #songs #settings. #admin still opens Settings
+ * plus the unlisted test tools. #backup is an alias for Settings. ---- */
+function applyHash(){
+  let h = (location.hash || "#splitter").slice(1).toLowerCase();
+  if (h === "admin" || h === "backup") h = "settings";
+  if (h !== "splitter" && h !== "songs" && h !== "settings") h = "splitter";
+  showTab(h);
+  syncAdmin();
+}
+function syncAdmin(){
+  $("#admin").style.display = (location.hash === "#admin" && io && meta) ? "" : "none";
+}
+window.addEventListener("hashchange", applyHash);
+applyHash();
+async function eraseAllSongs(){
+  if (!io || !meta){ log("Connect the device first.", "err"); return; }
+  if (!confirm('Delete EVERY song from the device?\n\nThis clears the index and saved beat grids. Audio blocks stay behind but unreachable. Device settings survive.')) return;
+  stopPreview();
+  await withLock(async () => {
+    try{
+      for (const sl of meta.slots){
+        sl.loopLen = 0; sl.speed = 65536;
+        for (let t=0;t<4;t++){ sl.present[t]=0; sl.trkLen[t]=0; sl.trkStart[t]=0; sl.trkContent[t]=0; }
+      }
+      meta.cur = 0;
+      // per-song chop + mode/mute bytes live in the raw tail right after the
+      // settings word: chop[N][2] then song_mode[N]
+      const chopOff = settingsOff() + 4;
+      for (let i=0;i<layout.numSlots*3;i++) meta.raw[chopOff+i] = 0;
+      const mb = buildMeta(meta);
+      if (layout.numSlots > 8) await writeBlock(1, mb.slice(512, 1024));
+      await writeBlock(0, mb.slice(0, 512));
+      await writeBlock(2, new Uint8Array(512));     // saved beat grids: gone
+      await commitToDevice();
+      log("Deleted all songs and grids. Settings kept. Restore with Upload many.", "ok");
+      await refresh();
+      const note = $("#delok");
+      if (note){ note.classList.add("on"); note.scrollIntoView({block:"nearest"}); }
+    }catch(e){ log("Delete all failed: "+e.message, "err"); }
+  });
+}
+$("#delall").onclick = eraseAllSongs;
+$("#eraseall").onclick = eraseAllSongs;
+
+/* ---- Upload many: multi-select files named in the download format
+ * (sp1_song3_track2.wav) and each one routes itself to its song + track.
+ * The round trip for a reflash: Download all -> flash -> Upload many with
+ * the same files. Names that don't parse are skipped with a log line. ---- */
+$("#upmany").querySelector("input").onchange = async e => {
+  const files = [...e.target.files]; e.target.value = "";
+  if (!files.length || !io || !meta) return;
+  const jobs = [], bad = [];
+  for (const f of files){
+    const m = f.name.match(/sp1[_\- ]?song(\d+)[_\- ]?track(\d+)/i);
+    if (!m){ bad.push(`"${f.name}" — name must look like sp1_song3_track2.wav (the download format)`); continue; }
+    const s = parseInt(m[1],10)-1, t = parseInt(m[2],10)-1;
+    if (s<0 || s>=layout.numSlots){ bad.push(`"${f.name}" — song ${s+1} doesn't exist on this device`); continue; }
+    if (t<0 || t>=layout.ntrk){ bad.push(`"${f.name}" — track ${t+1} doesn't exist`); continue; }
+    jobs.push({s, t, f});
+  }
+  for (const b of bad) log(`Skipped ${b}.`, "err");
+  if (!jobs.length){ log("Nothing to upload — no file names matched.", "err"); return; }
+  jobs.sort((a,b) => a.s-b.s || a.t-b.t);   // lowest track first: on an empty song it sets the beat grid
+  const seen = new Set();
+  for (const j of jobs){
+    const k = j.s+"/"+j.t;
+    if (seen.has(k)) log(`Note: several files target song ${j.s+1} track ${j.t+1} — the last one wins.`);
+    seen.add(k);
+  }
+  log(`Uploading ${jobs.length} file${jobs.length===1?"":"s"}…`);
+  try{
+    for (let n = 0; n < jobs.length; n++){
+      const j = jobs[n];
+      uploadJob = { i: n + 1, n: jobs.length };
+      log(`— ${j.f.name} -> song ${j.s+1}, track ${j.t+1}`);
+      await upload(j.s, j.t, j.f, true);
+    }
+  } finally { uploadJob = null; progress(null); render(); }
+  log(`Upload many: done (${jobs.length} file${jobs.length===1?"":"s"}).`, "ok");
+};
+
+async function refresh(){
+  const nMetaBlocks = layout.numSlots > 8 ? 2 : 1;   // 2-block index past 8 songs
+  let b0 = await readBlock(0);
+  if (nMetaBlocks === 2){
+    const b1 = await readBlock(1);
+    const joined = new Uint8Array(512 * 2);
+    joined.set(b0, 0); joined.set(b1, 512);
+    b0 = joined;
+  }
+  meta = parseMeta(b0);
+  syncSettings();
+  syncAdmin();
+  if (meta.magic !== layout.magic) log("Note: the index block looks unformatted/empty.", "err");
+  render();
+}
+
+function fmtLen(blocks){ const s = blocks*SAMP_PER_BLK/RATE; return s>=1 ? s.toFixed(1)+" s" : Math.round(s*1000)+" ms"; }
+
+/* ---- Folder drag-and-drop: a dropped folder (or a batch of loose files)
+ * fills a song's tracks. Same rule as the sp1 CLI: files named
+ * drums/bass/vocals/other (any case, any audio ext) map to tracks 1-4 in that
+ * order; otherwise the audio files sort alphanumerically (1,2,10) and the first
+ * four become the tracks. ---- */
+const AUDIO_RE = /\.(mp3|wav|flac|m4a|aac|ogg|aif|aiff|opus)$/i;
+const STEM_ORDER = ["drums", "bass", "vocals", "other"];
+function stemBase(name){ return name.replace(/\.[^.]*$/, "").toLowerCase(); }
+function resolveStems(files){
+  const audio = files.filter(f => AUDIO_RE.test(f.name));
+  const by = {};
+  for (const f of audio){ const b = stemBase(f.name); if (!(b in by)) by[b] = f; }
+  const named = STEM_ORDER.filter(n => n in by).map(n => by[n]);
+  if (named.length) return named;
+  return audio.slice().sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, {numeric: true, sensitivity: "base"})).slice(0, 4);
+}
+/* Read a dropped directory's immediate audio files (top-level only, like the
+ * CLI's glob). webkitGetAsEntry() must be read synchronously in the drop event,
+ * so entries are captured before the first await. */
+function readDirFiles(dir){
+  return new Promise(resolve => {
+    const reader = dir.createReader(), acc = [];
+    const step = () => reader.readEntries(ents => {
+      if (!ents.length){
+        Promise.all(acc.map(fe => new Promise(r => fe.file(r, () => r(null)))))
+          .then(fs => resolve(fs.filter(Boolean)));
+        return;
+      }
+      for (const e of ents) if (e.isFile) acc.push(e);
+      step();
+    }, () => resolve([]));
+    step();
+  });
+}
+function filesFromDrop(dt){
+  const entries = dt.items ? [...dt.items]
+      .map(i => i.webkitGetAsEntry ? i.webkitGetAsEntry() : null).filter(Boolean) : [];
+  const dir = entries.find(e => e && e.isDirectory);
+  if (dir) return readDirFiles(dir);
+  const fileEntries = entries.filter(e => e && e.isFile);
+  if (fileEntries.length)
+    return Promise.all(fileEntries.map(fe => new Promise(r => fe.file(r, () => r(null)))))
+      .then(a => a.filter(Boolean));
+  return Promise.resolve([...(dt.files || [])]);
+}
+async function uploadFolder(slot, files, el){
+  if (!io){ log("Connect the device first.", "err"); return; }
+  let stems;
+  try { stems = await expandStems8(files) || resolveStems(files); }
+  catch(e){ log("Cannot read 8-channel WAV: " + e.message, "err"); return; }
+  if (!stems.length){ log("No audio files in that drop.", "err"); return; }
+  log(`Song ${slot+1}: filling ${stems.length} track${stems.length===1?"":"s"} — ${stems.map(f=>f.name).join(", ")}`);
+  setBusy(el, true);
+  try{
+    for (let t = 0; t < stems.length; t++){
+      uploadJob = { i: t + 1, n: stems.length };
+      uploadProgress(0);
+      await upload(slot, t, stems[t], true);
+    }
+    log(`Song ${slot+1}: folder upload done.`, "ok");
+  } finally {
+    uploadJob = null; progress(null); setBusy(el, false); render();
+  }
+}
+
+/* A lone 8-channel WAV becomes four named stereo stems; anything else -> null. */
+async function expandStems8(files){
+  if (files.length !== 1 || !/\.wav$/i.test(files[0].name)) return null;
+  const head = Stems8.wavInfo(await files[0].slice(0, 4096).arrayBuffer());
+  if (!head || head.channels !== 8) return null;
+  const {rate, stems} = Stems8.splitStems8(await files[0].arrayBuffer());
+  return Stems8.STEMS.map(n => new File([Stems8.wav24(stems[n], rate)], `${n}.wav`, {type: "audio/wav"}));
+}
+
+/* inline SVG icons + a helper that also sets the rollover label */
+const ICON = {
+  play:'<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',
+  pause:'<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>',
+  stop:'<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M5 5h14v14H5z"/></svg>',
+  download:'<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M11 3h2v9.6l3.3-3.3 1.4 1.4L12 17l-5.7-6.3 1.4-1.4L11 12.6V3zM5 19h14v2H5z"/></svg>',
+  replace:'<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M11 21V8.4l-3.3 3.3-1.4-1.4L12 4l5.7 6.3-1.4 1.4L13 8.4V21h-2zM5 3h14v2H5z"/></svg>',
+  del:'<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M7 6V4h10v2h4v2h-1.1l-1 12.1A2 2 0 0 1 16.9 22H7.1a2 2 0 0 1-2-1.9L4.1 8H3V6h4zm2 4v8h2v-8H9zm4 0v8h2v-8h-2z"/></svg>'
+};
+function setIcon(btn, name, tip){
+  btn.innerHTML = ICON[name];
+  if (tip){ btn.dataset.tip = tip; btn.setAttribute("aria-label", tip); }
+}
+
+function render(){
+  stopPreview();                       // cells are about to be rebuilt
+  const root = $("#songs"); root.innerHTML = "";
+  for (let s=0; s<layout.numSlots; s++){
+    const slot = meta.slots[s];
+    const base = slot.loopLen ? slot.loopLen/SAMP_PER_BLK : 0;
+    const song = document.createElement("div"); song.className = "song";
+    const hasAny = slot.present.some(Boolean);
+    const head = document.createElement("div"); head.className = "songhead";
+    if (hasAny){                          // song-level transport: play/pause + stop, left of the title
+      const ctl = document.createElement("div"); ctl.className = "songctl";
+      const play = document.createElement("button"); play.className = "iconbtn playall";
+      setIcon(play, "play", "Play all stems");
+      play.onclick = () => songPlay(s, play);
+      const stop = document.createElement("button"); stop.className = "iconbtn";
+      setIcon(stop, "stop", "Stop");
+      stop.onclick = () => stopPlayback();
+      ctl.appendChild(play); ctl.appendChild(stop); head.appendChild(ctl);
+    }
+    const title = document.createElement("h2");
+    title.textContent = `Song ${s+1}${base? " · base "+fmtLen(base):""}`;
+    head.appendChild(title);
+    const load8 = document.createElement("label"); load8.className = "btnlike";
+    load8.textContent = "Load 8-ch WAV…";
+    const in8 = document.createElement("input"); in8.type = "file"; in8.accept = ".wav"; in8.style.display = "none";
+    in8.onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      const info = Stems8.wavInfo(await f.slice(0, 4096).arrayBuffer());
+      if (!info || info.channels !== 8){ log(`${f.name} is not an 8-channel WAV.`, "err"); return; }
+      uploadFolder(s, [f], song);
+    };
+    load8.appendChild(in8); head.appendChild(load8);
+    if (hasAny){
+      const trash = document.createElement("button"); trash.className = "iconbtn del songdel";
+      setIcon(trash, "del", "Delete all tracks");
+      trash.onclick = () => deleteSong(s);
+      head.appendChild(trash);
+    }
+    song.appendChild(head);
+    const hint = document.createElement("div"); hint.className = "drophint";
+    hint.textContent = "Drop a folder (drums/bass/vocals/other, else alphabetical) or an 8-channel WAV here to fill all tracks.";
+    song.appendChild(hint);
+    // Folder drag-and-drop onto the whole song fills its tracks (see uploadFolder).
+    song.addEventListener("dragover", e => { e.preventDefault(); song.classList.add("drop"); });
+    song.addEventListener("dragleave", e => { if (!song.contains(e.relatedTarget)) song.classList.remove("drop"); });
+    song.addEventListener("drop", async e => {
+      e.preventDefault(); song.classList.remove("drop");
+      const files = await filesFromDrop(e.dataTransfer);
+      if (files.length) uploadFolder(s, files, song); else log("Nothing droppable found.", "err");
+    });
+    const grid = document.createElement("div"); grid.className = "tracks";
+    for (let t=0; t<layout.ntrk; t++){
+      const present = !!slot.present[t];
+      const blocks = present ? (slot.trkLen[t] || base) : 0;
+      // the AUDIO length is trk_content when a fixed-mode take recorded less
+      // than its loop region — showing the region here was the "56.3 s on a
+      // short take" confusion (AWD [POKE])
+      const content = present ? (slot.trkContent[t] || 0) : 0;
+      const audioBlocks = (content && content < blocks) ? content : blocks;
+      const mult = (present && base && blocks % base === 0) ? (blocks/base) : 0;
+      const cell = document.createElement("div"); cell.className = "cell" + (present?"":" empty");
+      cell.innerHTML = `<div class="name">Track ${t+1}</div>
+        <div class="len">${present ? fmtLen(audioBlocks)
+          + (audioBlocks < blocks ? ` · loops at ${fmtLen(blocks)}` : "")
+          + (mult>1 ? ` · ${mult}× base` : "") : "empty"}</div>`;
+      const acts = document.createElement("div"); acts.className = "acts";
+      if (present){
+        const pl = document.createElement("button"); pl.className = "iconbtn"; setIcon(pl, "play", "Play");
+        pl.onclick = () => preview(s, t, blocks, content, pl); acts.appendChild(pl);
+        const dl = document.createElement("button"); dl.className = "iconbtn"; setIcon(dl, "download", "Download");
+        dl.onclick = () => download(s, t, blocks, content); acts.appendChild(dl);
+      }
+      const up = document.createElement("label"); up.className = "iconbtn";
+      up.dataset.tip = present ? "Replace" : "Upload";
+      up.setAttribute("aria-label", up.dataset.tip);
+      up.innerHTML = ICON.replace;
+      const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".wav,.mp3,audio/*"; inp.style.display = "none";
+      inp.onchange = e => { if (e.target.files[0]) uploadOne(s, t, e.target.files[0], cell); };
+      up.appendChild(inp); acts.appendChild(up);
+      if (present){
+        const del = document.createElement("button"); del.className = "iconbtn del"; setIcon(del, "del", "Delete");
+        del.onclick = () => deleteTrack(s, t); acts.appendChild(del);
+      }
+      cell.appendChild(acts);
+      cell.addEventListener("dragover", e => { e.preventDefault(); e.stopPropagation(); cell.classList.add("drop"); song.classList.remove("drop"); });
+      cell.addEventListener("dragleave", e => { if (!cell.contains(e.relatedTarget)) cell.classList.remove("drop"); });
+      cell.addEventListener("drop", async e => {
+        e.preventDefault(); e.stopPropagation(); cell.classList.remove("drop"); song.classList.remove("drop");
+        const files = await filesFromDrop(e.dataTransfer);
+        const audio = files.filter(f => AUDIO_RE.test(f.name));
+        if (!audio.length){ log("Nothing droppable found.", "err"); return; }
+        uploadOne(s, t, audio[0], cell);
+      });
+      grid.appendChild(cell);
+    }
+    song.appendChild(grid); root.appendChild(song);
+  }
+  dsFillTargets();
+}
+
+/* ---- download: read the track's blocks -> int16 -> WAV ---- */
+async function download(slot, t, blocks, content){
+  await withLock(async () => {
+    try{
+      log(`Downloading song ${slot+1} track ${t+1} (${blocks} blocks)…`);
+      const base = trkBlk(slot, t);
+      // a fixed-mode take only recorded `content` blocks; the tail up to the
+      // loop length is synthesized silence on the device and NEVER written to
+      // flash — reading it would export stale/old audio. Leave it zero (=PCM
+      // silence) in the WAV instead.
+      const readN = (content && content < blocks) ? content : blocks;
+      const pcm = new Uint8Array(blocks*512);
+      for (let i=0;i<readN;i++){ pcm.set(await readBlock(base+i), i*512);
+        if (i%16===0) progress(`Downloading song ${slot+1} track ${t+1}`, i/readN); }
+      progress(null);
+      const spd = (meta.slots[slot].speed || 65536) / 65536;   // song tape speed
+      const hz  = Math.max(8000, Math.round(RATE * spd));      // heard-rate stamp
+      const wav = makeWav(pcm, blocks*SAMP_PER_BLK, hz);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([wav], {type:"audio/wav"}));
+      a.download = `sp1_song${slot+1}_track${t+1}.wav`; a.click();
+      log(Math.abs(spd-1)>0.001
+          ? `Downloaded — stamped ${hz} Hz to match the song's tape speed (~${Math.round(spd*80)} BPM), so it sounds like the device.`
+          : "Downloaded.", "ok");
+    }catch(e){ log("Download failed: "+e.message, "err"); }
+    finally{ progress(null); }
+  });
+}
+/* ---- preview: read the track's audio -> WebAudio, looping, one at a time.
+ * Reads only trk_content blocks (the real audio), same rule as download;
+ * plays at the song's tape-speed rate so it sounds like the device. ---- */
+let pvCtx = null, pvTip = false;
+/* One playback at a time — a single track preview OR a whole song (all stems
+ * together). srcs holds every active looping source; job is the cancel token;
+ * onStop resets whichever button is showing; loading gates the pause toggle. */
+let playState = { srcs: [], job: 0, key: null, onStop: null, loading: false };
+/* The SP-1 is ITSELF a USB sound output, and it's silent while in transfer
+ * mode — so if the computer's output is set to the SP-1, previews render
+ * into a muted device. If Chrome will tell us the output devices, route the
+ * preview to a non-SP-1 one; otherwise say why it might be silent, once. */
+async function routePreviewOutput(){
+  try{
+    if (!pvCtx.setSinkId || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return false;
+    const outs = (await navigator.mediaDevices.enumerateDevices())
+                 .filter(d => d.kind === "audiooutput" && d.label);
+    if (!outs.length) return false;              // labels hidden without a media permission
+    const isSp1 = s => /sp[-_ ]?1|stem/i.test(s);
+    const def = outs.find(d => d.deviceId === "default");
+    if (def && !isSp1(def.label)) return true;   // already on real speakers
+    const alt = outs.find(d => d.deviceId !== "default" && !isSp1(d.label));
+    if (alt){ await pvCtx.setSinkId(alt.deviceId);
+      log(`Preview routed to "${alt.label}" — the SP-1 itself is silent during transfer.`); return true; }
+  }catch(e){}
+  return false;
+}
+function stopPlayback(){
+  playState.job++;                             // cancels any in-flight load
+  playState.loading = false;
+  for (const s of playState.srcs){ try{ s.stop(); }catch(e){} }
+  playState.srcs = [];
+  const cb = playState.onStop; playState.onStop = null; playState.key = null;
+  if (cb) try{ cb(); }catch(e){}               // reset whatever button was active
+  if (pvCtx && pvCtx.state === "suspended") pvCtx.resume().catch(()=>{});   // clear a pause
+}
+const stopPreview = stopPlayback;              // used by render()/deleteTrack
+
+async function ensureCtx(){
+  if (!pvCtx) pvCtx = new (window.AudioContext||window.webkitAudioContext)();
+  if (pvCtx.state === "suspended") await pvCtx.resume();
+  const routed = await routePreviewOutput();
+  if (!routed && !pvTip){ pvTip = true;
+    log("Hear nothing? Your computer's sound output may be set to the SP-1 itself, which is silent during transfer — pick your speakers or headphones in the sound menu.", "err"); }
+}
+/* read one track's real audio (trk_content blocks) into int16, cancellable */
+async function readTrackPCM(slot, t, blocks, content, job, label){
+  const readN = (content && content < blocks) ? content : blocks;
+  const base = trkBlk(slot, t);
+  const pcm = new Uint8Array(readN*512);
+  for (let i=0;i<readN;i++){
+    if (playState.job !== job) return null;
+    pcm.set(await readBlock(base+i), i*512);
+    if (i%16===0) progress(label, i/readN);
+  }
+  return new Int16Array(pcm.buffer, 0, readN*SAMP_PER_BLK);
+}
+function loopSource(i16, hz){
+  const buf = pvCtx.createBuffer(1, i16.length, hz);
+  const ch = buf.getChannelData(0);
+  for (let i=0;i<i16.length;i++) ch[i] = i16[i]/32768;
+  const src = pvCtx.createBufferSource(); src.buffer = buf; src.loop = true;
+  src.connect(pvCtx.destination); return src;
+}
+/* single-track preview (icon toggles play/stop) */
+async function preview(slot, t, blocks, content, btn){
+  const key = `t:${slot}:${t}`;
+  if (playState.key === key){ stopPlayback(); return; }   // click again = stop/cancel
+  stopPlayback();
+  const job = playState.job; playState.key = key; playState.loading = true;
+  playState.onStop = () => setIcon(btn, "play", "Play");   // so Stop/cancel mid-load resets the icon
+  setIcon(btn, "stop", "Stop");
+  await withLock(async () => {
+    try{
+      const i16 = await readTrackPCM(slot, t, blocks, content, job, `Loading song ${slot+1} track ${t+1}`);
+      progress(null);
+      if (i16 === null || playState.job !== job) return;
+      const spd = (meta.slots[slot].speed || 65536) / 65536, hz = Math.max(8000, Math.round(RATE*spd));
+      await ensureCtx();
+      if (playState.job !== job) return;
+      const src = loopSource(i16, hz); src.start();
+      playState.srcs.push(src); playState.loading = false;
+      playState.onStop = () => setIcon(btn, "play", "Play");
+    }catch(e){ log("Preview failed: "+e.message, "err"); if (playState.job===job) setIcon(btn,"play","Play"); }
+    finally{ progress(null); }
+  });
+}
+/* whole-song playback: read every present track, then start them together and
+ * loop each at its own length (like the device). The button is play/pause; the
+ * separate Stop button (or any other play) ends it. */
+async function songPlay(slot, btn){
+  const key = `s:${slot}`;
+  if (playState.key === key){                    // already this song -> toggle pause (Stop cancels a load)
+    if (playState.loading) return;
+    if (pvCtx && pvCtx.state === "running"){ await pvCtx.suspend(); setIcon(btn, "play", "Play all stems"); }
+    else if (pvCtx){ await pvCtx.resume(); setIcon(btn, "pause", "Pause"); }
+    return;
+  }
+  stopPlayback();
+  const sl = meta.slots[slot], ts = [];
+  for (let t=0; t<layout.ntrk; t++) if (sl.present[t]) ts.push(t);
+  if (!ts.length) return;
+  const job = playState.job; playState.key = key; playState.loading = true;
+  playState.onStop = () => setIcon(btn, "play", "Play all stems");
+  setIcon(btn, "play", "Loading…");
+  await withLock(async () => {
+    try{
+      await ensureCtx();
+      const base0 = sl.loopLen ? sl.loopLen/SAMP_PER_BLK : 0;
+      const spd = (sl.speed||65536)/65536, hz = Math.max(8000, Math.round(RATE*spd));
+      const bufs = [];
+      for (const t of ts){
+        const blocks = sl.trkLen[t] || base0, content = sl.trkContent[t] || 0;
+        const i16 = await readTrackPCM(slot, t, blocks, content, job,
+                      `Loading song ${slot+1} — track ${t+1} of ${ts.length}`);
+        if (i16 === null || playState.job !== job){ progress(null); return; }
+        bufs.push(i16);
+      }
+      progress(null);
+      if (playState.job !== job) return;
+      const at = pvCtx.currentTime + 0.06;                 // start all stems in sync
+      for (const i16 of bufs){ const src = loopSource(i16, hz); src.start(at); playState.srcs.push(src); }
+      playState.loading = false;
+      setIcon(btn, "pause", "Pause");
+      playState.onStop = () => setIcon(btn, "play", "Play all stems");
+    }catch(e){ log("Play failed: "+e.message, "err"); if (playState.job===job) setIcon(btn,"play","Play all stems"); }
+    finally{ progress(null); }
+  });
+}
+
+/* ---- delete: index-only, like the device's own double-tap delete — the
+ * audio blocks are left in place but unreachable (present=0). If the song
+ * empties out, its loop length clears too, so the next upload sets a fresh
+ * beat grid. Magic-last write order, then flush. ---- */
+async function deleteTrack(slot, t){
+  if (!confirm(`Delete song ${slot+1}, track ${t+1} from the device?`)) return;
+  stopPreview();
+  await withLock(async () => {
+    try{
+      const sl = meta.slots[slot];
+      sl.present[t] = 0; sl.trkLen[t] = 0; sl.trkStart[t] = 0; sl.trkContent[t] = 0;
+      if (!sl.present.some(p => p)) sl.loopLen = 0;
+      const mb = buildMeta(meta);
+      if (layout.numSlots > 8) await writeBlock(1, mb.slice(512, 1024));
+      await writeBlock(0, mb.slice(0, 512));
+      await commitToDevice();
+      log(`Deleted song ${slot+1} track ${t+1}.`, "ok");
+      render();
+    }catch(e){ log("Delete failed: "+e.message, "err"); }
+  });
+}
+/* Wipe every track in a song (index-only, same as deleting each one). Also
+ * clears the song's beat grid, chop window, and mode stamp so the next fill
+ * starts clean — matching the device when the last take is gone. */
+async function deleteSong(slot){
+  if (!confirm(`Delete all tracks in song ${slot+1} from the device?`)) return;
+  stopPreview();
+  await withLock(async () => {
+    try{
+      const sl = meta.slots[slot];
+      sl.loopLen = 0; sl.speed = 65536;
+      for (let t=0;t<4;t++){ sl.present[t]=0; sl.trkLen[t]=0; sl.trkStart[t]=0; sl.trkContent[t]=0; }
+      if (meta.raw){
+        const chopOff = settingsOff() + 4;
+        meta.raw[chopOff + slot*2] = 0;
+        meta.raw[chopOff + slot*2 + 1] = 0;
+        meta.raw[chopOff + layout.numSlots*2 + slot] = 0;
+      }
+      const mb = buildMeta(meta);
+      if (layout.numSlots > 8) await writeBlock(1, mb.slice(512, 1024));
+      await writeBlock(0, mb.slice(0, 512));
+      await commitToDevice();
+      log(`Deleted all tracks in song ${slot+1}.`, "ok");
+      render();
+    }catch(e){ log("Delete failed: "+e.message, "err"); }
+  });
+}
+
+function makeWav(pcmBytes, nSamples, hz){
+  const hdr = new ArrayBuffer(44), v = new DataView(hdr);
+  const dataLen = nSamples*2;
+  const wr = (o,str)=>{ for(let i=0;i<str.length;i++) v.setUint8(o+i, str.charCodeAt(i)); };
+  wr(0,"RIFF"); v.setUint32(4, 36+dataLen, true); wr(8,"WAVE"); wr(12,"fmt ");
+  v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+  v.setUint32(24,hz,true); v.setUint32(28,hz*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true);
+  wr(36,"data"); v.setUint32(40,dataLen,true);
+  const out = new Uint8Array(44+dataLen); out.set(new Uint8Array(hdr)); out.set(pcmBytes.slice(0,dataLen),44);
+  return out;
+}
+
+/* ---- upload: decode -> 24 kHz mono int16 -> snap to loop multiple -> write.
+ * skipRender: caller is running a batch and will render once at the end. ---- */
+async function uploadOne(slot, t, file, el){
+  if (!io){ log("Connect the device first.", "err"); return; }
+  setBusy(el, true);
+  uploadJob = { i: 1, n: 1 };
+  uploadProgress(0);
+  try{ await upload(slot, t, file, true); }
+  finally{ uploadJob = null; progress(null); setBusy(el, false); render(); }
+}
+async function upload(slot, t, file, skipRender){
+  try{
+    log(`Reading ${file.name}…`);
+    uploadProgress(0);
+    const ac = new (window.AudioContext||window.webkitAudioContext)();
+    const decoded = await ac.decodeAudioData(await file.arrayBuffer());
+    const uspd = ((meta.slots[slot] && meta.slots[slot].speed) || 65536) / 65536;
+    const uhz  = Math.min(96000, Math.max(8000, Math.round(RATE * uspd)));
+    const frames = Math.ceil(decoded.duration*uhz);
+    const off = new OfflineAudioContext(1, Math.max(1,frames), uhz);
+    const src = off.createBufferSource(); src.buffer = decoded; src.connect(off.destination); src.start();
+    const mono = (await off.startRendering()).getChannelData(0);
+    ac.close();
+
+    const sl = meta.slots[slot];
+    const baseBlocks = sl.loopLen ? sl.loopLen/SAMP_PER_BLK : 0;
+    const isBase = baseBlocks === 0;                       // first clip in this song sets the beat grid
+    const clipBlocks = Math.ceil(mono.length / SAMP_PER_BLK);
+    // INDEPENDENT LOOPS: every track keeps its own length and cycles on its
+    // own loop — no snapping to the song's first track, no silence padding
+    // (only the sub-block remainder below is zero-filled).
+    let blocks = clipBlocks;
+    if (blocks > layout.trackBlocks){                      // clamp to the per-track region
+      blocks = layout.trackBlocks;
+      log(`Clip too long — truncated to ${fmtLen(blocks)}.`, "err");
+    }
+
+    const clipS = (mono.length/uhz).toFixed(1);   // seconds as HEARD at the song's speed
+    if (isBase) log(`First track in song ${slot+1}: its ${clipS}s also sets the song's beat grid (${fmtLen(blocks)}).`);
+    else log(`Clip is ${clipS}s — the track loops at its own length (${fmtLen(blocks)}).`);
+
+    // int16 buffer padded to whole blocks (the silence "gaps")
+    const total = blocks*SAMP_PER_BLK;
+    const i16 = new Int16Array(total);
+    const n = Math.min(mono.length, total);
+    for (let i=0;i<n;i++){ let x = Math.round(mono[i]*32767); i16[i] = x>32767?32767:(x<-32768?-32768:x); }
+    const bytes = new Uint8Array(i16.buffer);
+
+    // Only the block writes are locked; the decode above ran unlocked so the
+    // keepalive could keep the device in transfer mode while it worked.
+    await withLock(async () => {
+      log(`Writing ${blocks} blocks (${fmtLen(blocks)})…`);
+      const dst = trkBlk(slot, t);
+      for (let i=0;i<blocks;i++){ await writeBlock(dst+i, bytes.subarray(i*512,(i+1)*512));
+        if (i%16===0) uploadProgress(i/blocks); }
+
+      // update the index block, preserving every other song/track
+      sl.present[t] = 1; sl.trkLen[t] = blocks; sl.trkStart[t] = 0;
+      sl.trkContent[t] = 0;   // uploaded audio fills the whole track
+      if (!sl.speed) sl.speed = 65536;
+      if (isBase) sl.loopLen = blocks*SAMP_PER_BLK;
+      { const mb = buildMeta(meta);
+        // MAGIC-LAST ordering (mirrors firmware M4b5): block 1 first, block 0
+        // (which holds the magic) last — an interrupted index write can never
+        // leave a torn half-new index; the old one stays authoritative.
+        if (layout.numSlots > 8) await writeBlock(1, mb.slice(512, 1024));
+        await writeBlock(0, mb.slice(0, 512)); }
+      uploadProgress(1);
+      await commitToDevice();                            // flush to NAND so it survives unplug
+      log("Uploaded and saved to the device.", "ok");
+      if (!skipRender){ progress(null); render(); }
+    });
+  }catch(e){ log("Upload failed: "+e.message, "err"); }
+  finally{ if (!skipRender) progress(null); }
+}
+
+/* ================= AI STEM SPLITTER (demucs-web) =================
+ * Loaded lazily: the ONNX runtime, the demucs module, and the ~172 MB model are
+ * only fetched when the user clicks "Prepare". Splits a song into 4 stems, then
+ * offers per-stem download (MP3/WAV) and, if a target song is chosen, transfers
+ * the stems straight into that song's tracks via the same upload() path. */
+let dsProc = null, dsAudio = null, dsName = "song", dsSR = 44100;
+const DS_TRACKS = ["drums", "bass", "vocals", "other"];   // device track order (matches the CLI)
+
+function dsBar(label, frac){
+  $("#dsBar").style.display = label == null ? "none" : "block";
+  if (label != null){ $("#dsLab").textContent = label; $("#dsFill").style.width = Math.round((frac || 0) * 100) + "%"; }
+}
+function dsFillTargets(){
+  const sel = $("#dsTarget");
+  if (!sel) return;
+  const n = (layout && layout.numSlots) || 16, cur = sel.value;
+  const slots = meta && meta.slots;
+  sel.innerHTML = '<option value="">None</option>' +
+    Array.from({length: n}, (_, i) => {
+      const empty = slots ? !slots[i].present.some(Boolean) : false;
+      return `<option value="${i}">Song ${i + 1}${empty ? " (empty)" : ""}</option>`;
+    }).join("");
+  sel.value = cur;
+}
+dsFillTargets();
+
+function floatTo16(f){
+  const o = new Int16Array(f.length);
+  for (let i = 0; i < f.length; i++){ let x = Math.max(-1, Math.min(1, f[i])); o[i] = x < 0 ? x * 0x8000 : x * 0x7FFF; }
+  return o;
+}
+function floatToWavStereo(L, R, sr){
+  const n = Math.min(L.length, R.length), dataSize = n * 4, buf = new ArrayBuffer(44 + dataSize), v = new DataView(buf);
+  const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  ws(0, "RIFF"); v.setUint32(4, 36 + dataSize, true); ws(8, "WAVE"); ws(12, "fmt "); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 2, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 4, true);
+  v.setUint16(32, 4, true); v.setUint16(34, 16, true); ws(36, "data"); v.setUint32(40, dataSize, true);
+  let off = 44;
+  for (let i = 0; i < n; i++){
+    let l = Math.max(-1, Math.min(1, L[i])), r = Math.max(-1, Math.min(1, R[i]));
+    v.setInt16(off, l < 0 ? l * 0x8000 : l * 0x7FFF, true); off += 2;
+    v.setInt16(off, r < 0 ? r * 0x8000 : r * 0x7FFF, true); off += 2;
+  }
+  return new Blob([buf], {type: "audio/wav"});
+}
+async function encodeMp3Stereo(L, R, sr){
+  const mod = await import("https://cdn.jsdelivr.net/npm/@breezystack/lamejs@1.2.7/+esm");
+  const Lame = mod.Mp3Encoder ? mod : (mod.default || mod);
+  if (!Lame || !Lame.Mp3Encoder) throw new Error("MP3 encoder unavailable");
+  const enc = new Lame.Mp3Encoder(2, sr, 192);
+  const l16 = floatTo16(L), r16 = floatTo16(R), out = [], N = 1152;
+  for (let i = 0; i < l16.length; i += N){
+    const b = enc.encodeBuffer(l16.subarray(i, i + N), r16.subarray(i, i + N));
+    if (b.length) out.push(new Uint8Array(b));
+  }
+  const end = enc.flush(); if (end.length) out.push(new Uint8Array(end));
+  return new Blob(out, {type: "audio/mpeg"});
+}
+function resampleLR(L, R, from, to){
+  if (from === to) return [L, R];
+  const ratio = to / from, n = Math.floor(L.length * ratio), nl = new Float32Array(n), nr = new Float32Array(n);
+  for (let i = 0; i < n; i++){
+    const s = i / ratio, i0 = Math.floor(s), i1 = Math.min(i0 + 1, L.length - 1), f = s - i0;
+    nl[i] = L[i0] * (1 - f) + L[i1] * f; nr[i] = R[i0] * (1 - f) + R[i1] * f;
+  }
+  return [nl, nr];
+}
+
+/* All four stems -> one 8-channel file at 48 kHz, with one shared gain so their
+ * balance is kept and nothing clips. */
+async function downloadStems8(res, name){
+  const channels = [];
+  for (const stem of Stems8.STEMS){
+    const n = res[stem].left.length;
+    const off = new OfflineAudioContext(2, Math.ceil(n * 48000 / dsSR), 48000);
+    const buf = off.createBuffer(2, n, dsSR);
+    buf.copyToChannel(res[stem].left, 0); buf.copyToChannel(res[stem].right, 1);
+    const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
+    const out = await off.startRendering();
+    channels.push(out.getChannelData(0), out.getChannelData(1));
+  }
+  let peak = 0;
+  for (const c of channels) for (let i = 0; i < c.length; i++) peak = Math.max(peak, Math.abs(c[i]));
+  if (peak > 0.999){ const g = 0.999 / peak; for (const c of channels) for (let i = 0; i < c.length; i++) c[i] *= g; }
+  const url = URL.createObjectURL(new Blob([Stems8.wav24(channels, 48000)], {type: "audio/wav"}));
+  Object.assign(document.createElement("a"), {href: url, download: name}).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  log(`Splitter: downloading ${name}.`);
+}
+
+$("#dsPrep").onclick = async () => {
+  const btn = $("#dsPrep"); btn.disabled = true;
+  try {
+    dsBar("Loading AI runtime…", 0.02);
+    const ort = await import("https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/ort.all.mjs");
+    const { DemucsProcessor, CONSTANTS } = await import("./vendor/demucs/index.js");
+    dsSR = CONSTANTS.SAMPLE_RATE;
+    // Multi-threaded WASM needs SharedArrayBuffer (cross-origin isolation); without
+    // it (e.g. plain GitHub Pages) ORT runs single-threaded, or WebGPU below skips it.
+    ort.env.wasm.numThreads = self.crossOriginIsolated ? (navigator.hardwareConcurrency || 4) : 1;
+    let backend = "wasm";
+    if ("gpu" in navigator){ try { if (await navigator.gpu.requestAdapter()) backend = "webgpu"; } catch(e){} }
+    if (backend === "webgpu"){ ort.env.webgpu = ort.env.webgpu || {}; ort.env.webgpu.powerPreference = "high-performance"; }
+    dsProc = new DemucsProcessor({
+      ort,
+      onProgress: ({progress, currentSegment, totalSegments}) =>
+        dsBar(`Splitting… segment ${currentSegment}/${totalSegments}`, 0.05 + progress * 0.9),
+      onLog: () => {},
+      onDownloadProgress: (loaded, total) =>
+        dsBar(`Downloading model… ${(loaded/1048576).toFixed(0)}/${total?(total/1048576).toFixed(0):"?"} MB`, total ? loaded/total : 0)
+    });
+    dsBar(`Downloading model (~172 MB, ${backend})…`, 0.05);
+    await dsProc.loadModel(CONSTANTS.DEFAULT_MODEL_URL);
+    dsBar(null);
+    $("#dsIntro").style.display = "none";
+    $("#dsMain").style.display = "block";
+    log(`Splitter ready (${backend}).`, "ok");
+  } catch(e){
+    dsBar(null); btn.disabled = false;
+    log("Splitter preparation failed: " + e.message + " (use Chrome or Edge, and check your connection for the model download).", "err");
+  }
+};
+
+$("#dsFile").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $("#dsName").textContent = f.name; $("#dsGo").disabled = true;
+  try {
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    dsAudio = await ac.decodeAudioData(await f.arrayBuffer()); ac.close();
+    dsName = f.name.replace(/\.[^.]*$/, "");
+    $("#dsGo").disabled = false;
+    log(`Splitter: loaded ${f.name} (${dsAudio.duration.toFixed(1)}s).`);
+  } catch(err){ log("Splitter: cannot read audio: " + err.message, "err"); }
+};
+
+$("#dsGo").onclick = async () => {
+  if (!dsProc || !dsAudio) return;
+  $("#dsGo").disabled = true; $("#dsRes").innerHTML = "";
+  try {
+    let L = dsAudio.getChannelData(0);
+    let R = dsAudio.numberOfChannels > 1 ? dsAudio.getChannelData(1) : L;
+    if (dsAudio.sampleRate !== dsSR){ dsBar("Resampling…", 0.03); [L, R] = resampleLR(L, R, dsAudio.sampleRate, dsSR); }
+    dsBar("Splitting…", 0.05);
+    const res = await dsProc.separate(L, R);       // {drums,bass,other,vocals} @ dsSR
+    dsBar(null);
+    await dsFinish(res);
+  } catch(e){ dsBar(null); log("Splitter: split failed: " + e.message, "err"); }
+  $("#dsGo").disabled = false;
+};
+
+async function dsFinish(res){
+  const fmt = $("#dsFmt").value, target = $("#dsTarget").value, wrap = $("#dsRes");
+  wrap.innerHTML = "";
+  const head = document.createElement("div"); head.className = "dshead";
+  head.appendChild(Object.assign(document.createElement("b"), {textContent: "Stems"}));
+  const chips = document.createElement("div"); chips.className = "dschips";
+  head.appendChild(chips);
+  const allBtn = document.createElement("button");
+  allBtn.className = "small"; allBtn.textContent = "Download all";
+  head.appendChild(allBtn);
+  const btn8 = document.createElement("button");
+  btn8.className = "small"; btn8.textContent = "8-ch WAV (24-bit / 48 kHz)";
+  btn8.onclick = async () => {
+    btn8.disabled = true;
+    try { await downloadStems8(res, `${dsName}_stems8.wav`); }
+    catch(e){ log("Splitter: 8-channel export failed: " + e.message, "err"); }
+    btn8.disabled = false;
+  };
+  head.appendChild(btn8); wrap.appendChild(head);
+  const wavs = {}, dls = [];
+  for (const stem of DS_TRACKS){
+    const tr = res[stem];
+    const wav = floatToWavStereo(tr.left, tr.right, dsSR);
+    wavs[stem] = wav;
+    let blob = wav, ext = "wav";
+    if (fmt === "mp3"){
+      try { dsBar(`Encoding ${stem} MP3…`, 1); blob = await encodeMp3Stereo(tr.left, tr.right, dsSR); ext = "mp3"; }
+      catch(e){ log("Splitter: MP3 encode failed, using WAV: " + e.message, "err"); }
+    }
+    const url = URL.createObjectURL(blob), name = `${dsName}_${stem}.${ext}`;
+    const chip = document.createElement("a"); chip.className = "dschip"; chip.href = url;
+    chip.download = name; chip.title = `Download ${name}`;
+    chip.innerHTML = `<span class="stem">${stem}</span>${ICON.download}`;   // clickable title + download icon
+    chips.appendChild(chip);
+    dls.push({url, name});
+  }
+  allBtn.onclick = async () => {
+    for (const d of dls){                       // trigger each download in turn
+      const a = document.createElement("a"); a.href = d.url; a.download = d.name;
+      document.body.appendChild(a); a.click(); a.remove();
+      await new Promise(r => setTimeout(r, 300));
+    }
+    log(`Splitter: downloading all ${dls.length} stems.`);
+  };
+  dsBar(null);
+  log("Splitter: done — 4 stems ready.", "ok");
+  if (target !== ""){
+    if (!io){ log("Splitter: connect the device to auto-transfer the stems.", "err"); return; }
+    const slot = parseInt(target, 10);
+    log(`Splitter: transferring stems into song ${slot + 1}…`);
+    try{
+      for (let t = 0; t < DS_TRACKS.length; t++){
+        const stem = DS_TRACKS[t];
+        uploadJob = { i: t + 1, n: DS_TRACKS.length };
+        const file = new File([wavs[stem]], `${dsName}_${stem}.wav`, {type: "audio/wav"});
+        await upload(slot, t, file, true);
+      }
+    } finally { uploadJob = null; progress(null); render(); }
+    log(`Splitter: song ${slot + 1} filled from the stems.`, "ok");
+  }
+}
+
+window.addEventListener("beforeunload", () => { if (io) exit(); });
+</script>
+</body>
+</html>
